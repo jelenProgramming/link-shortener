@@ -17,11 +17,16 @@ class RedirectController extends Controller
 
         $link->clicks()->create([
             'ip' => $this->truncateIp($request->ip()),
-            'referer' => $request->headers->get('referer'),
+            'referer' => $this->truncate_referer($request->headers->get('referer')),
             'user_agent' => $request->userAgent(),
         ]);
 
         return redirect()->away($link->original_url, 302);
+    }
+
+    private function truncate_referer(?string $referer): ?string
+    {
+        return $referer === null ? null : mb_substr($referer, 0, 255); // varchar(255), postgres rejects longer and the redirect 500s
     }
 
     /**
