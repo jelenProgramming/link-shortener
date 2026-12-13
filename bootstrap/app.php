@@ -1,10 +1,15 @@
 <?php
 
-use Illuminate\Foundation\Application;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
+use Illuminate\Cookie\Middleware\EncryptCookies;
+use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\StartSession;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -14,21 +19,16 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Laravel builds the AuthenticationException with a redirect target,
-        // and resolving route('login') is what actually blew up: there is no
-        // such route in a token API. Returning null keeps it a plain 401.
+        // no login route in a token api, null keeps it a plain 401
         $middleware->redirectGuestsTo(fn () => null);
 
-        // api-only app: the web routes are just a slug redirect and a json root,
-        // so strip the session and csrf middleware. leaving PreventRequestForgery
-        // (Laravel 13's csrf middleware) while StartSession is gone makes it throw
-        // "Session store not set" when it tries to set the XSRF cookie on every GET.
+        // api only, csrf without a session throws "Session store not set"
         $middleware->web(remove: [
-            \Illuminate\Session\Middleware\StartSession::class,
-            \Illuminate\View\Middleware\ShareErrorsFromSession::class,
-            \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
-            \Illuminate\Cookie\Middleware\EncryptCookies::class,
-            \Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class,
+            StartSession::class,
+            ShareErrorsFromSession::class,
+            AddQueuedCookiesToResponse::class,
+            EncryptCookies::class,
+            PreventRequestForgery::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
