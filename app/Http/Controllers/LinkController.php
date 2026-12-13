@@ -25,7 +25,7 @@ class LinkController extends Controller
     {
         $data = $request->validate([
             'url' => ['required', 'url:http,https', 'max:2048'], // default url rule also passes file:, data:, ms-settings: ...
-            'slug' => ['nullable', 'alpha_dash', 'min:3', 'max:40', 'unique:links,slug'],
+            'slug' => ['nullable', 'alpha_dash:ascii', 'min:3', 'max:40', 'unique:links,slug'], // redirect route only matches ascii slugs
         ]);
 
         $link = Link::create([
