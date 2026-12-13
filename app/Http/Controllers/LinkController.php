@@ -43,50 +43,13 @@ class LinkController extends Controller
     {
         $link = Link::where('slug', $slug)->withCount('clicks')->firstOrFail();
 
-        // sqlite locally, postgres in production: the two spell "truncate a
-        // timestamp to a day" differently
-        $day = DB::connection()->getDriverName() === 'pgsql'
-            ? 'created_at::date'
-            : 'date(created_at)';
-
-        $byDay = $link->clicks()
-            ->select(DB::raw("{$day} as day"), DB::raw('count(*) as count'))
-            ->where('created_at', '>=', now()->subDays(30))
-            ->groupBy('day')
-            ->orderBy('day')
-            ->get()
-            ->map(fn ($row) => [
-                'day' => (string) $row->day,
-                'count' => (int) $row->count,
-            ]);
-
-        $topReferers = $link->clicks()
-            ->select('referer', DB::raw('count(*) as count'))
-            ->groupBy('referer')
-            ->orderByDesc('count')
-            ->limit(5)
-            ->get()
-            ->map(fn ($row) => [
-                'referer' => $row->referer ?: 'Direct / unknown',
-                'count' => (int) $row->count,
-            ]);
-
-        $recent = $link->clicks()
-            ->latest()
-            ->limit(10)
-            ->get(['referer', 'created_at'])
-            ->map(fn ($c) => [
-                'referer' => $c->referer ?: 'Direct / unknown',
-                'at' => $c->created_at->toIso8601String(),
-            ]);
-
         return response()->json([
             'link' => $this->present($link),
             'stats' => [
                 'total' => $link->clicks_count,
-                'by_day' => $byDay,
-                'top_referers' => $topReferers,
-                'recent' => $recent,
+                'by_day' => $this->clicks_by_day($link),
+                'top_referers' => $this->top_referers($link),
+                'recent' => $this->recent_clicks($link),
             ],
         ]);
     }
@@ -100,6 +63,45 @@ class LinkController extends Controller
         $link->delete();
 
         return response()->json(['deleted' => true]);
+    }
+
+    private function clicks_by_day(Link $link)
+    {
+        // sqlite locally, postgres in production, they truncate a timestamp to a day differently
+        $day = DB::connection()->getDriverName() === 'pgsql' ? 'created_at::date' : 'date(created_at)';
+
+        return $link->clicks()
+            ->select(DB::raw("{$day} as day"), DB::raw('count(*) as count'))
+            ->where('created_at', '>=', now()->subDays(30))
+            ->groupBy('day')
+            ->orderBy('day')
+            ->get()
+            ->map(fn ($row) => ['day' => (string) $row->day, 'count' => (int) $row->count]);
+    }
+
+    private function top_referers(Link $link)
+    {
+        return $link->clicks()
+            ->select('referer', DB::raw('count(*) as count'))
+            ->groupBy('referer')
+            ->orderByDesc('count')
+            ->limit(5)
+            ->get()
+            ->map(fn ($row) => ['referer' => $this->referer_label($row->referer), 'count' => (int) $row->count]);
+    }
+
+    private function recent_clicks(Link $link)
+    {
+        return $link->clicks()
+            ->latest()
+            ->limit(10)
+            ->get(['referer', 'created_at'])
+            ->map(fn ($click) => ['referer' => $this->referer_label($click->referer), 'at' => $click->created_at->toIso8601String()]);
+    }
+
+    private function referer_label(?string $referer): string
+    {
+        return $referer ?: 'Direct / unknown';
     }
 
     private function present(Link $link): array
