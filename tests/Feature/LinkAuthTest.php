@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Click;
 use App\Models\Link;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -97,5 +98,20 @@ class LinkAuthTest extends TestCase
 
         $this->assertDatabaseHas('clicks', ['ip' => '2001:db8::']);
         $this->assertDatabaseHas('clicks', ['ip' => '2001:db8:1:2::']);
+    }
+
+    public function test_links_only_accept_http_urls_and_ascii_slugs(): void
+    {
+        $this->postJson('/api/links', ['url' => 'file:///etc/passwd'])->assertStatus(422);
+        $this->postJson('/api/links', ['url' => 'https://example.com', 'slug' => 'čevapi'])->assertStatus(422);
+    }
+
+    public function test_redirect_cuts_long_referers_to_the_column_size(): void
+    {
+        Link::create(['slug' => 'abc123', 'original_url' => 'https://example.com']);
+
+        $this->get('/abc123', ['Referer' => 'https://example.com/'.str_repeat('a', 300)])->assertStatus(302);
+
+        $this->assertSame(255, mb_strlen(Click::first()->referer));
     }
 }
