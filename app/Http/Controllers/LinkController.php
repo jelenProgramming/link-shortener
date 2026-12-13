@@ -24,7 +24,7 @@ class LinkController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'url' => ['required', 'url', 'max:2048'],
+            'url' => ['required', 'url:http,https', 'max:2048'], // default url rule also passes file:, data:, ms-settings: ...
             'slug' => ['nullable', 'alpha_dash', 'min:3', 'max:40', 'unique:links,slug'],
         ]);
 
