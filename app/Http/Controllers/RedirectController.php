@@ -42,9 +42,12 @@ class RedirectController extends Controller
         }
 
         if (str_contains($ip, ':')) {
-            $parts = explode(':', $ip);
+            $bytes = inet_pton($ip); // always 16 bytes, even for short forms like 2001:db8::1 where '::' hides the zero groups
+            if ($bytes === false) {
+                return null;
+            }
 
-            return implode(':', array_pad(array_slice($parts, 0, 4), count($parts), '0'));
+            return inet_ntop(substr($bytes, 0, 8).str_repeat("\0", 8)); // keep the first 64 bits (the network), zero the device part
         }
 
         return $ip;
