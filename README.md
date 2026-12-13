@@ -4,7 +4,10 @@ Laravel backend for a URL shortener. Create a short slug for any URL, hand
 it out, and every hit gets logged (referrer, user agent, rough location)
 so the dashboard can show where clicks are coming from.
 
-Companion frontend: `linkshort-web` (React + Vite), separate repo.
+Frontend (React + Vite): [link-shortener-web](https://github.com/jelenProgramming/link-shortener-web),
+live at https://linkshort-web-six.vercel.app.
+
+Stack: PHP 8.4, Laravel 13, Sanctum, SQLite locally (Postgres works too).
 
 ## Click data doesn't stay forever, and it isn't stored precisely
 
@@ -62,6 +65,8 @@ so that index isn't optional.
 
 ## Running it
 
+Needs PHP 8.4 and Composer.
+
 ```bash
 composer install
 cp .env.example .env
@@ -71,7 +76,7 @@ php artisan migrate
 php artisan serve
 ```
 
-SQLite, no external database needed. To exercise the retention job locally:
+The API is then on http://127.0.0.1:8000. SQLite, no external database needed. To exercise the retention job locally:
 
 ```bash
 php artisan clicks:prune --days=90
@@ -95,3 +100,6 @@ add-on and set `DB_CONNECTION=pgsql` if the stats need to survive a
 redeploy. Required env vars: `APP_KEY`, `APP_ENV=production`,
 `APP_DEBUG=false`. Point the frontend's `VITE_API_URL` at whatever
 Railway gives the deployed service.
+
+There's also a `Dockerfile` (PHP 8.4) that serves the app with PHP's built-in
+server through `router.php`; that file explains why it doesn't use `artisan serve`.
