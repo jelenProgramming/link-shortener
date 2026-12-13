@@ -1,10 +1,14 @@
 <?php
 
+use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
+use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Application;
-use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\StartSession;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -14,33 +18,24 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Laravel builds the AuthenticationException with a redirect target,
-        // and resolving route('login') is what actually blew up: there is no
-        // such route in a token API. Returning null keeps it a plain 401.
+        // by default Laravel sends guests to route('login'), which doesn't exist in a token api and crashes.
+        // null = no redirect, the guest just gets a 401
         $middleware->redirectGuestsTo(fn () => null);
 
-        // api-only app: the web routes are just a slug redirect and a json root,
-        // so strip the session and csrf middleware. leaving PreventRequestForgery
-        // (Laravel 13's csrf middleware) while StartSession is gone makes it throw
-        // "Session store not set" when it tries to set the XSRF cookie on every GET.
+        // the only web routes are "/" and the slug redirect, no sessions or forms.
+        // the csrf middleware (PreventRequestForgery) has to go together with StartSession,
+        // otherwise it throws "Session store not set" on every GET
         $middleware->web(remove: [
-            \Illuminate\Session\Middleware\StartSession::class,
-            \Illuminate\View\Middleware\ShareErrorsFromSession::class,
-            \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
-            \Illuminate\Cookie\Middleware\EncryptCookies::class,
-            \Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class,
+            StartSession::class,
+            ShareErrorsFromSession::class,
+            AddQueuedCookiesToResponse::class,
+            EncryptCookies::class,
+            PreventRequestForgery::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        // There is no login route to send a guest to: this is a token API with
-        // no session. Without this, an unauthenticated request that does not
-        // ask for JSON blows up with "Route [login] not defined" instead of
-        // answering 401.
-        $exceptions->render(function (AuthenticationException $e, Request $request) {
-            return response()->json(['message' => $e->getMessage()], 401);
+        // api errors are always json, even if the client forgot the Accept header
+        $exceptions->shouldRenderJsonWhen(function (Request $request) {
+            return $request->is('api/*');
         });
-
-        $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*'),
-        );
     })->create();

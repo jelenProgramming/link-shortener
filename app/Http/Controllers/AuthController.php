@@ -17,7 +17,7 @@ class AuthController extends Controller
             'password' => ['required', 'string', 'min:6'],
         ]);
 
-        $user = User::create($data);
+        $user = User::create($data); // password gets hashed by the 'hashed' cast on User
         $token = $user->createToken('api')->plainTextToken;
 
         return response()->json(['user' => $user, 'token' => $token], 201);
@@ -32,16 +32,19 @@ class AuthController extends Controller
 
         $user = User::where('email', $data['email'])->first();
 
+        // same message for a wrong email and a wrong password, so nobody can check which emails exist
         if (! $user || ! Hash::check($data['password'], $user->password)) {
             throw ValidationException::withMessages(['email' => 'Those credentials don\'t match.']);
         }
 
-        return response()->json(['user' => $user, 'token' => $user->createToken('api')->plainTextToken]);
+        $token = $user->createToken('api')->plainTextToken;
+
+        return response()->json(['user' => $user, 'token' => $token]);
     }
 
     public function logout(Request $request)
     {
-        $request->user()->currentAccessToken()->delete();
+        $request->user()->currentAccessToken()->delete(); // only this token, other devices stay logged in
 
         return response()->json(['message' => 'Logged out']);
     }

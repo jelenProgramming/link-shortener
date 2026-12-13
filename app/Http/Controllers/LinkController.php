@@ -12,13 +12,14 @@ class LinkController extends Controller
 {
     public function index(Request $request)
     {
-        $links = $request->user()->links()
-            ->withCount('clicks')
-            ->latest()
-            ->get()
-            ->map(fn (Link $link) => $this->present($link));
+        $result = [];
+        $links = $request->user()->links()->withCount('clicks')->latest()->get();
 
-        return response()->json($links);
+        foreach ($links as $link) {
+            $result[] = $this->linkToArray($link);
+        }
+
+        return response()->json($result);
     }
 
     public function store(Request $request)
@@ -28,97 +29,114 @@ class LinkController extends Controller
             'slug' => ['nullable', 'alpha_dash', 'min:3', 'max:40', 'unique:links,slug'],
         ]);
 
+        // this route is outside auth:sanctum, so a plain $request->user() asks the session guard
+        // and is always null. asking sanctum directly reads the bearer token
         $link = Link::create([
-            'slug' => $data['slug'] ?? $this->uniqueSlug(),
+            'slug' => $data['slug'] ?? $this->randomSlug(), // custom slug is optional
             'original_url' => $data['url'],
-            'user_id' => $request->user()?->id,
+            'user_id' => $request->user('sanctum')?->id, // null when logged out, anyone can shorten a link
         ]);
+        $link->clicks_count = 0; // brand new link, no need to ask the db
 
-        $link->loadCount('clicks');
-
-        return response()->json($this->present($link), 201);
+        return response()->json($this->linkToArray($link), 201);
     }
 
-    public function show(string $slug)
+    public function show(Link $link)
     {
-        $link = Link::where('slug', $slug)->withCount('clicks')->firstOrFail();
-
-        // sqlite locally, postgres in production: the two spell "truncate a
-        // timestamp to a day" differently
-        $day = DB::connection()->getDriverName() === 'pgsql'
-            ? 'created_at::date'
-            : 'date(created_at)';
-
-        $byDay = $link->clicks()
-            ->select(DB::raw("{$day} as day"), DB::raw('count(*) as count'))
-            ->where('created_at', '>=', now()->subDays(30))
-            ->groupBy('day')
-            ->orderBy('day')
-            ->get()
-            ->map(fn ($row) => [
-                'day' => (string) $row->day,
-                'count' => (int) $row->count,
-            ]);
-
-        $topReferers = $link->clicks()
-            ->select('referer', DB::raw('count(*) as count'))
-            ->groupBy('referer')
-            ->orderByDesc('count')
-            ->limit(5)
-            ->get()
-            ->map(fn ($row) => [
-                'referer' => $row->referer ?: 'Direct / unknown',
-                'count' => (int) $row->count,
-            ]);
-
-        $recent = $link->clicks()
-            ->latest()
-            ->limit(10)
-            ->get(['referer', 'created_at'])
-            ->map(fn ($c) => [
-                'referer' => $c->referer ?: 'Direct / unknown',
-                'at' => $c->created_at->toIso8601String(),
-            ]);
+        $link->loadCount('clicks');
 
         return response()->json([
-            'link' => $this->present($link),
+            'link' => $this->linkToArray($link),
             'stats' => [
                 'total' => $link->clicks_count,
-                'by_day' => $byDay,
-                'top_referers' => $topReferers,
-                'recent' => $recent,
+                'by_day' => $this->clicksByDay($link),
+                'top_referers' => $this->topReferers($link),
+                'recent' => $this->recentClicks($link),
             ],
         ]);
     }
 
-    public function destroy(Request $request, string $slug)
+    public function destroy(Link $link)
     {
-        $link = Link::where('slug', $slug)->firstOrFail();
+        Gate::authorize('delete', $link); // LinkPolicy, 403 if it's not your link
 
-        Gate::forUser($request->user())->authorize('delete', $link);
-
-        $link->delete();
+        $link->delete(); // clicks go with it (cascadeOnDelete in the migration)
 
         return response()->json(['deleted' => true]);
     }
 
-    private function present(Link $link): array
+    // region helpers
+    private function linkToArray(Link $link): array
     {
         return [
             'slug' => $link->slug,
             'original_url' => $link->original_url,
-            'short_url' => url($link->slug),
+            'short_url' => url($link->slug), // the redirect lives on the api host, not on the frontend
             'clicks' => $link->clicks_count ?? 0,
             'created_at' => $link->created_at->toIso8601String(),
         ];
     }
 
-    private function uniqueSlug(): string
+    private function randomSlug(): string
     {
         do {
             $slug = Str::lower(Str::random(6));
-        } while (Link::where('slug', $slug)->exists());
+        } while (Link::where('slug', $slug)->exists()); // collisions are rare, but just roll again
 
         return $slug;
     }
+
+    private function clicksByDay(Link $link): array
+    {
+        $result = [];
+
+        // sqlite locally, postgres in production, they write "date part of a timestamp" differently
+        $day = 'date(created_at)';
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            $day = 'created_at::date';
+        }
+
+        $rows = $link->clicks()
+            ->selectRaw("{$day} as day, count(*) as count")
+            ->where('created_at', '>=', now()->subDays(30)) // uses the created_at index
+            ->groupBy('day')
+            ->orderBy('day')
+            ->get();
+
+        foreach ($rows as $row) {
+            $result[] = ['day' => (string) $row->day, 'count' => (int) $row->count]; // days with 0 clicks are missing, the frontend fills them
+        }
+
+        return $result;
+    }
+
+    private function topReferers(Link $link): array
+    {
+        $result = [];
+        $rows = $link->clicks()
+            ->selectRaw('referer, count(*) as count')
+            ->groupBy('referer')
+            ->orderByDesc('count')
+            ->limit(5)
+            ->get();
+
+        foreach ($rows as $row) {
+            $result[] = ['referer' => $row->referer ?: 'Direct / unknown', 'count' => (int) $row->count];
+        }
+
+        return $result;
+    }
+
+    private function recentClicks(Link $link): array
+    {
+        $result = [];
+        $clicks = $link->clicks()->latest()->limit(10)->get();
+
+        foreach ($clicks as $click) {
+            $result[] = ['referer' => $click->referer ?: 'Direct / unknown', 'at' => $click->created_at->toIso8601String()];
+        }
+
+        return $result;
+    }
+    // endregion
 }
