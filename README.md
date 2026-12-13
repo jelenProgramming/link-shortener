@@ -1,66 +1,47 @@
 # Shortify API
 
-Laravel backend for a URL shortener. Create a short slug for any URL, hand
-it out, and every hit gets logged (referrer, user agent, rough location)
-so the dashboard can show where clicks are coming from.
+Laravel backend for a URL shortener. You give it a long URL, it gives you a short slug, and every
+visit of the short link is logged (referrer, user agent, truncated IP) so the dashboard can show
+clicks by day, top referrers and recent visits.
 
-Companion frontend: `linkshort-web` (React + Vite), separate repo.
-
-## Click data doesn't stay forever, and it isn't stored precisely
-
-Analytics tools default to hoarding raw visitor IPs indefinitely - that's
-more liability than most side projects need. This one truncates the IP
-before it's written (last octet zeroed for IPv4, trailing groups zeroed for
-IPv6), so a click record is good enough for coarse geo/analytics but isn't
-a precise fingerprint. A daily scheduled command (`clicks:prune`, wired up
-in `routes/console.php`) then deletes click rows older than 90 days. Retention
-is a command-line flag (`--days=`), not a magic number buried in a query.
-
-Link management (listing links, deleting them) requires a Sanctum token,
-and is scoped to the token holder - `GET /api/links` only ever returns
-links owned by the authenticated user, and deleting someone else's link
-gets a 403. Creating a link and viewing its stats stay open, since that's
-the actual product - anyone with a URL can shorten it, same as bit.ly or
-tinyurl; a link created while logged out has no owner and won't show up
-in anyone's list. The redirect itself (`GET /{slug}`) was always public
-and still is; that's the one endpoint the whole app exists to serve.
-
-## Auth
-
-Bearer tokens via Laravel Sanctum, not sessions - `POST /api/register` or
-`POST /api/login` returns a `token`, send it back as
-`Authorization: Bearer <token>`.
+- Frontend (React + Vite): [link-shortener-web](https://github.com/jelenProgramming/link-shortener-web), live at https://linkshort-web-six.vercel.app
+- Stack: PHP 8.4, Laravel 13, Sanctum (bearer tokens), SQLite locally / Postgres in production
 
 ## Endpoints
 
 Public:
 
 ```
-POST   /api/links            create a link       { url, slug? }
-GET    /api/links/{slug}     link + click stats
-GET    /{slug}                the actual redirect (302, logs a click)
-POST   /api/register          { name, email, password }
-POST   /api/login             { email, password }
+POST   /api/register          { name, email, password }  -> { user, token }
+POST   /api/login             { email, password }        -> { user, token }
+POST   /api/links             { url, slug? }  create a link (owned by you if you send a token)
+GET    /api/links/{slug}      link + stats (total, by_day, top_referers, recent)
+GET    /{slug}                the redirect itself (302) and logs a click
 ```
 
-Requires a bearer token:
+Needs `Authorization: Bearer <token>`:
 
 ```
-GET    /api/links             the caller's own links, with click counts
-DELETE /api/links/{slug}      remove a link you own (403 if you don't)
-POST   /api/logout
+GET    /api/links             your own links with click counts
+DELETE /api/links/{slug}      delete a link you own (403 if it's not yours)
 GET    /api/me
+POST   /api/logout
 ```
 
-## Data model
+Creating a link while logged out works too (same as bit.ly), it just has no owner, so it never shows
+up in anyone's list and nobody can delete it.
 
-`Link` belongs to a `User` (nullable - anonymous creation is still allowed)
-and has many `Click`. A click row is written on every redirect: truncated
-IP, referrer header, user agent, timestamp. `clicks.created_at` is indexed -
-the stats endpoint does a 30-day range scan grouped by day on every request,
-so that index isn't optional.
+## Click data
 
-## Running it
+- The IP is truncated before it's saved: last octet zeroed for IPv4, only the first 64 bits kept for
+  IPv6. Good enough for rough analytics, not a precise fingerprint.
+- `clicks:prune` deletes clicks older than 90 days (`--days=` to change it). It's scheduled daily in
+  `routes/console.php`, so on a server it needs `php artisan schedule:run` in cron.
+- `clicks.created_at` is indexed, because the stats endpoint filters the last 30 days on every request.
+
+## Running it locally
+
+Needs PHP 8.4 and Composer.
 
 ```bash
 composer install
@@ -71,27 +52,16 @@ php artisan migrate
 php artisan serve
 ```
 
-SQLite, no external database needed. To exercise the retention job locally:
+The API is then on http://127.0.0.1:8000, which is also the default `VITE_API_URL` of the frontend.
 
 ```bash
+php artisan test                  # feature tests: auth, link CRUD, ownership, redirect + clicks, prune
 php artisan clicks:prune --days=90
 ```
 
-## Tests
-
-```bash
-php artisan test
-```
-
-Covers the auth boundary added above: guests get 401 on the list/delete
-routes, a token holder only sees and can delete their own links (403 on
-someone else's), and the redirect route keeps working with no auth at all.
-
 ## Deploying
 
-Built for Railway (`nixpacks.toml` included) with SQLite as the default
-store. Fine for a demo; Railway's disk is ephemeral, so add a Postgres
-add-on and set `DB_CONNECTION=pgsql` if the stats need to survive a
-redeploy. Required env vars: `APP_KEY`, `APP_ENV=production`,
-`APP_DEBUG=false`. Point the frontend's `VITE_API_URL` at whatever
-Railway gives the deployed service.
+The `Dockerfile` builds a PHP 8.4 image and serves the app with PHP's built-in server through
+`router.php` (why not `artisan serve` is explained in that file). Set `APP_KEY`, and for a database
+that survives redeploys `DB_CONNECTION=pgsql` + `DB_URL`. The allowed frontend origins are in
+`config/cors.php`.
