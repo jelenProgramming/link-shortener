@@ -76,4 +76,15 @@ class LinkAuthTest extends TestCase
         $response->assertRedirect('https://example.com');
         $this->assertDatabaseCount('clicks', 1);
     }
+
+    public function test_redirect_truncates_ipv6_addresses(): void
+    {
+        Link::create(['slug' => 'abc123', 'original_url' => 'https://example.com']);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8::1'])->get('/abc123'); // short form, '::' stands for 5 zero groups
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:2:3:4:5:6'])->get('/abc123');
+
+        $this->assertDatabaseHas('clicks', ['ip' => '2001:db8::']);
+        $this->assertDatabaseHas('clicks', ['ip' => '2001:db8:1:2::']);
+    }
 }
