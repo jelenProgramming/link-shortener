@@ -31,7 +31,7 @@ class LinkController extends Controller
         $link = Link::create([
             'slug' => $data['slug'] ?? $this->uniqueSlug(),
             'original_url' => $data['url'],
-            'user_id' => $request->user()?->id,
+            'user_id' => $request->user('sanctum')?->id, // route is outside auth:sanctum, so plain user() never sees the bearer token
         ]);
 
         $link->loadCount('clicks');
