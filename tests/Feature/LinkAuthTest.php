@@ -32,6 +32,17 @@ class LinkAuthTest extends TestCase
         $response->assertJsonFragment(['slug' => 'abc123']);
     }
 
+    public function test_link_created_with_a_token_belongs_to_that_user(): void
+    {
+        $user = User::factory()->create();
+        $token = $user->createToken('api')->plainTextToken; // real bearer token, actingAs() would hide the bug
+
+        $this->withToken($token)->postJson('/api/links', ['url' => 'https://example.com', 'slug' => 'mine123'])->assertStatus(201);
+
+        $this->assertDatabaseHas('links', ['slug' => 'mine123', 'user_id' => $user->id]);
+        $this->withToken($token)->getJson('/api/links')->assertJsonFragment(['slug' => 'mine123']);
+    }
+
     public function test_guests_cannot_delete_links(): void
     {
         $owner = User::factory()->create();
