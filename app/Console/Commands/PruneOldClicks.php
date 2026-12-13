@@ -21,6 +21,12 @@ class PruneOldClicks extends Command
     {
         $days = (int) $this->option('days');
 
+        if ($days < 1) { // --days=0 or a typo casts to 0 and would wipe every click
+            $this->error('--days must be a positive number.');
+
+            return self::FAILURE;
+        }
+
         $deleted = Click::where('created_at', '<', now()->subDays($days))->delete();
 
         $this->info("Pruned {$deleted} click(s) older than {$days} days.");
