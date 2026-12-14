@@ -24,7 +24,7 @@ class LinkController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'url' => ['required', 'url:http,https', 'max:2048'], // default url rule also passes file:, data:, ms-settings: ...
+            'url' => $this->url_rules(),
             'slug' => ['nullable', 'alpha_dash:ascii', 'min:3', 'max:40', 'unique:links,slug'], // redirect route only matches ascii slugs
         ]);
 
@@ -54,6 +54,18 @@ class LinkController extends Controller
         ]);
     }
 
+    public function update(Request $request, string $slug)
+    {
+        $link = Link::where('slug', $slug)->withCount('clicks')->firstOrFail();
+
+        Gate::forUser($request->user())->authorize('update', $link);
+
+        $data = $request->validate(['url' => $this->url_rules()]);
+        $link->update(['original_url' => $data['url']]); // slug and clicks stay, printed links keep working
+
+        return response()->json($this->present($link));
+    }
+
     public function destroy(Request $request, string $slug)
     {
         $link = Link::where('slug', $slug)->firstOrFail();
@@ -63,6 +75,11 @@ class LinkController extends Controller
         $link->delete();
 
         return response()->json(['deleted' => true]);
+    }
+
+    private function url_rules(): array
+    {
+        return ['required', 'url:http,https', 'max:2048']; // default url rule also passes file:, data:, ms-settings: ...
     }
 
     private function clicks_by_day(Link $link)

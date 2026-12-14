@@ -50,6 +50,7 @@ Requires a bearer token:
 
 ```
 GET    /api/links             the caller's own links, with click counts
+PATCH  /api/links/{slug}      point a link you own somewhere else  { url }
 DELETE /api/links/{slug}      remove a link you own (403 if you don't)
 POST   /api/logout
 GET    /api/me

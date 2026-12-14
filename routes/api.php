@@ -15,5 +15,6 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
 
     Route::get('/links', [LinkController::class, 'index']);
+    Route::patch('/links/{slug}', [LinkController::class, 'update']);
     Route::delete('/links/{slug}', [LinkController::class, 'destroy']);
 });

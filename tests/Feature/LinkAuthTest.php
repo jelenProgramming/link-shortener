@@ -78,6 +78,27 @@ class LinkAuthTest extends TestCase
         $this->assertDatabaseHas('links', ['slug' => 'abc123']);
     }
 
+    public function test_owners_can_change_where_a_link_points(): void
+    {
+        $user = User::factory()->create();
+        Link::create(['slug' => 'abc123', 'original_url' => 'https://example.com', 'user_id' => $user->id]);
+
+        $this->actingAs($user, 'sanctum')->patchJson('/api/links/abc123', ['url' => 'https://example.org'])->assertStatus(200);
+
+        $this->get('/abc123')->assertRedirect('https://example.org');
+    }
+
+    public function test_users_cannot_change_links_they_do_not_own(): void
+    {
+        $owner = User::factory()->create();
+        $otherUser = User::factory()->create();
+        Link::create(['slug' => 'abc123', 'original_url' => 'https://example.com', 'user_id' => $owner->id]);
+
+        $this->actingAs($otherUser, 'sanctum')->patchJson('/api/links/abc123', ['url' => 'https://evil.example'])->assertStatus(403);
+
+        $this->assertDatabaseHas('links', ['slug' => 'abc123', 'original_url' => 'https://example.com']);
+    }
+
     public function test_redirect_by_slug_works_without_auth(): void
     {
         $link = Link::create(['slug' => 'abc123', 'original_url' => 'https://example.com']);
