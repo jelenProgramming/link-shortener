@@ -89,7 +89,7 @@ php artisan clicks:prune --days=90
 php artisan test
 ```
 
-Covers the auth boundary added above: guests get 401 on the list/delete
+Covers the auth boundary: guests get 401 on the list/delete
 routes, a token holder only sees and can delete their own links (403 on
 someone else's), and the redirect route keeps working with no auth at all.
 
